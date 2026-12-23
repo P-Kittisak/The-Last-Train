@@ -1,0 +1,21 @@
+{
+  "name": "the-last-train",
+  "private": true,
+  "version": "0.1.0",
+  "description": "THE LAST TRAIN (終電) - browser-based 3D psychological horror game",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @last-train/web",
+    "dev:api": "npm run local -w @last-train/api",
+    "build": "npm run build -w @last-train/web",
+    "build:api": "npm run build -w @last-train/api",
+    "preview": "npm run preview -w @last-train/web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "e2e": "npm run e2e -w @last-train/web",
+    "e2e:built": "npm run e2e:built -w @last-train/web",
+    "secrets": "node tools/secrets.mjs"
+  }
+}

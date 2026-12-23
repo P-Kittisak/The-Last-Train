@@ -1,0 +1,103 @@
+@import 'tailwindcss' source('../');
+
+@theme {
+  --color-night: #050607;
+  --color-bone: #ddd6c6;
+  --color-ash: #a09a8d;
+  --color-signal: #d2322f;
+  --font-serif: 'Shippori Mincho', 'Noto Serif Thai', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--color-night);
+  }
+  body {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    color: var(--color-bone);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* Thai stacks marks above and below the line, so it needs more room. */
+  :lang(th) {
+    line-height: 1.7;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 4px;
+  }
+}
+
+/* Phones held sideways. */
+@custom-variant short (@media (max-height: 500px));
+
+@utility safe-area {
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+}
+
+@utility slider {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  &::-webkit-slider-runnable-track {
+    height: 2px;
+    background: rgb(221 214 198 / 0.35);
+  }
+  &::-moz-range-track {
+    height: 2px;
+    background: rgb(221 214 198 / 0.35);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: calc(-0.55rem + 1px);
+    border-radius: 50%;
+    background: var(--color-signal);
+  }
+  &::-moz-range-thumb {
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-signal);
+  }
+}
+
+@utility text-lift {
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 14px rgb(0 0 0 / 0.7);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.35s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+/* A screen on its way out must not swallow a quick click meant for the next one. */
+.fade-leave-active {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active {
+    transition: none;
+  }
+}

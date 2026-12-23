@@ -1,0 +1,178 @@
+<!doctype html>
+<!-- Draws the pictures in the bag. With the dev server running, open /tools/render-items.html and save window.items (name → data URL) to public/items. -->
+<html>
+  <body style="background: #15110e; margin: 0">
+    <script type="module">
+      import * as THREE from 'three';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+      import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+      const SIZE = 384;
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setSize(SIZE, SIZE);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = true;
+      const environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+      const grime = (() => {
+        const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
+        const g = c.getContext('2d');
+        g.fillStyle = '#9a9a9a';
+        g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 700; i++) {
+          g.fillStyle = `rgba(${Math.random() < 0.5 ? '40,40,40' : '230,230,230'},${Math.random() * 0.16})`;
+          g.beginPath();
+          g.ellipse(Math.random() * 256, Math.random() * 256, Math.random() * 16, Math.random() * 5, Math.random() * 3, 0, 7);
+          g.fill();
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        return t;
+      })();
+      const metal = (color, roughness = 0.55) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness, roughnessMap: grime, bumpMap: grime, bumpScale: 0.6 });
+      const matte = (color, roughness = 0.8, map = null) => new THREE.MeshStandardMaterial({ color, roughness, map, bumpMap: grime, bumpScale: 0.4 });
+      const mesh = (geometry, material, x = 0, y = 0, z = 0) => {
+        const m = new THREE.Mesh(geometry, material);
+        m.position.set(x, y, z);
+        m.castShadow = m.receiveShadow = true;
+        return m;
+      };
+      const picture = (w, h, draw) => {
+        const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+        draw(c.getContext('2d'), w, h);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 8;
+        return t;
+      };
+      const JP = "'Shippori Mincho','Yu Mincho',serif";
+
+      function key(color, tag, bits) {
+        const g = new THREE.Group();
+        const m = metal(color);
+        g.add(mesh(new THREE.TorusGeometry(0.2, 0.05, 16, 48), m, 0, 0.62), mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.95, 24), m, 0, 0));
+        for (const y of [0.38, 0.3]) g.add(mesh(new THREE.TorusGeometry(0.06, 0.022, 12, 24).rotateX(Math.PI / 2), m, 0, y));
+        for (const [y, w] of bits) g.add(mesh(new THREE.BoxGeometry(w, 0.075, 0.045), m, w / 2, y));
+        const ring = mesh(new THREE.TorusGeometry(0.13, 0.014, 10, 40), metal('#b9b4a8', 0.35), 0.06, 0.84);
+        ring.rotation.y = 0.9;
+        const label = mesh(new RoundedBoxGeometry(0.34, 0.52, 0.03, 3, 0.03), matte('#ffffff', 0.75, picture(170, 260, (c, w, h) => {
+          c.fillStyle = tag.back; c.fillRect(0, 0, w, h);
+          c.fillStyle = tag.ink; c.textAlign = 'center'; c.font = `700 62px ${JP}`;
+          [...tag.text].forEach((ch, i) => c.fillText(ch, w / 2, 108 + i * 74));
+          c.beginPath(); c.arc(w / 2, 24, 9, 0, 7); c.fill();
+        })), 0.42, 0.52, -0.02);
+        label.rotation.z = -0.42;
+        g.add(ring, label);
+        g.rotation.z = 0.5;
+        return g;
+      }
+
+      const ITEMS = {
+        ticket() {
+          const face = picture(720, 440, (c, w, h) => {
+            c.fillStyle = '#c98f6a'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = 'rgba(120,60,30,.35)';
+            for (let i = -h; i < w; i += 14) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + h, h); c.stroke(); }
+            c.fillStyle = '#331409'; c.textAlign = 'center';
+            c.font = `700 92px ${JP}`; c.fillText('黒 月 ゆき', w / 2, 190);
+            c.font = `500 40px ${JP}`; c.fillText('片道　終電', w / 2, 78); c.fillText('昭和61.12.23', w / 2, 290); c.fillText('下車前途無効', w / 2, 372);
+            c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(w - 8, h / 2, 34, 0, 7); c.fill();
+          });
+          const m = matte('#ffffff', 0.85, face);
+          m.alphaTest = 0.5;
+          const g = new THREE.Group();
+          g.add(mesh(new THREE.BoxGeometry(1.5, 0.92, 0.03), m));
+          g.rotation.set(-0.35, 0.4, 0.16);
+          return g;
+        },
+        omamori() {
+          const face = picture(400, 560, (c, w, h) => {
+            c.fillStyle = '#8c1a1d'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#c79a3d'; c.lineWidth = 3;
+            for (let y = 0; y < h + 40; y += 46) for (let x = (y / 46) % 2 ? 0 : 26; x < w + 40; x += 52) { c.globalAlpha = 0.5; c.beginPath(); c.arc(x, y, 22, 0, 7); c.stroke(); c.beginPath(); c.arc(x, y, 11, 0, 7); c.stroke(); }
+            c.globalAlpha = 1; c.fillStyle = '#e8d9b0'; c.fillRect(w / 2 - 70, 120, 140, 370); c.strokeRect(w / 2 - 70, 120, 140, 370);
+            c.fillStyle = '#5b1210'; c.font = `700 76px ${JP}`; c.textAlign = 'center'; ['旅', '守', '護'].forEach((ch, i) => c.fillText(ch, w / 2, 215 + i * 108));
+          });
+          const shape = new THREE.Shape([[-0.42, -0.62], [0.42, -0.62], [0.42, 0.42], [0.22, 0.66], [-0.22, 0.66], [-0.42, 0.42]].map(([x, y]) => new THREE.Vector2(x, y)));
+          const bag = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 5 });
+          const [p, uv] = [bag.getAttribute('position'), bag.getAttribute('uv')];
+          for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + 0.47) / 0.94, (p.getY(i) + 0.67) / 1.38);
+          const g = new THREE.Group();
+          const cord = matte('#e6dcc0', 0.9);
+          g.add(mesh(bag, matte('#ffffff', 0.72, face)));
+          g.add(mesh(new THREE.TorusGeometry(0.17, 0.028, 12, 40), cord, 0, 0.86, 0.08), mesh(new THREE.SphereGeometry(0.065, 20, 16), cord, 0, 0.66, 0.15));
+          for (const s of [-1, 1]) { const loop = mesh(new THREE.TorusGeometry(0.1, 0.024, 12, 32), cord, s * 0.11, 0.62, 0.15); loop.scale.y = 0.62; loop.rotation.z = s * 0.4; g.add(loop); }
+          g.rotation.set(-0.12, 0.38, -0.08);
+          g.position.y = -0.12;
+          return g;
+        },
+        fuse() {
+          const g = new THREE.Group();
+          const cap = metal('#b4a58a', 0.4);
+          g.add(mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.9, 48), matte('#e6e0d2', 0.28)));
+          for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.24, 48), cap, 0, s * 0.5), mesh(new THREE.BoxGeometry(0.26, 0.34, 0.05), cap, 0, s * 0.76));
+          g.add(mesh(new THREE.CylinderGeometry(0.243, 0.243, 0.3, 48, 1, true, 0.4, 1.7), matte('#ffffff', 0.7, picture(300, 160, (c, w, h) => {
+            c.fillStyle = '#c9b98d'; c.fillRect(0, 0, w, h); c.fillStyle = '#7a1d14'; c.textAlign = 'center'; c.font = '700 66px serif'; c.fillText('30A', w / 2, 74); c.font = '500 40px serif'; c.fillText('250V', w / 2, 128);
+          }))));
+          g.rotation.set(0.35, -0.7, 0.95);
+          return g;
+        },
+        storage_key: () => key('#8a7a5c', { back: '#c9b891', ink: '#3a2a18', text: '荷物' }, [[-0.44, 0.2], [-0.33, 0.14]]),
+        crew_key: () => key('#c8c4ba', { back: '#7a1a18', ink: '#efe2c4', text: '黒田' }, [[-0.44, 0.22], [-0.35, 0.12], [-0.26, 0.2]]),
+        comb() {
+          const outline = new THREE.Shape();
+          outline.moveTo(-0.82, -0.02); outline.quadraticCurveTo(-0.7, 0.42, 0, 0.44); outline.quadraticCurveTo(0.7, 0.42, 0.82, -0.02); outline.lineTo(-0.82, -0.02);
+          const lacquer = matte('#8f1512', 0.22);
+          const g = new THREE.Group();
+          g.add(mesh(new THREE.ExtrudeGeometry(outline, { depth: 0.07, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 4, curveSegments: 40 }), lacquer));
+          for (let i = 0; i <= 40; i++) { const x = -0.79 + i * 0.0395; const long = 0.42 - Math.abs(x) * 0.16; if (i !== 12 && i !== 29) g.add(mesh(new THREE.BoxGeometry(0.019, long, 0.05), lacquer, x, -long / 2, 0.035)); }
+          const gold = metal('#d8a94a', 0.35);
+          for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; const petal = mesh(new THREE.SphereGeometry(0.06, 16, 12), gold, -0.28 + Math.cos(a) * 0.075, 0.21 + Math.sin(a) * 0.075, 0.095); petal.scale.z = 0.18; g.add(petal); }
+          for (let k = 0; k < 7; k++) {
+            const x = -0.6 + k * 0.17;
+            const hair = new THREE.CatmullRomCurve3([[x, 0.02, 0.1], [x + 0.12, -0.25, 0.12], [x - 0.05 + k * 0.03, -0.5, 0.05], [x + 0.2, -0.75, 0.1]].map((v) => new THREE.Vector3(...v)));
+            g.add(mesh(new THREE.TubeGeometry(hair, 40, 0.0055, 6), matte('#0b0908', 0.4)));
+          }
+          g.rotation.set(-0.35, 0.35, 0.22);
+          return g;
+        },
+        music_cylinder() {
+          const g = new THREE.Group();
+          const brass = metal('#c9973f', 0.36);
+          g.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.25, 64), brass), mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.7, 24), metal('#b7b3a9', 0.3)));
+          for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 64), brass, 0, s * 0.64));
+          const wheel = mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 48), brass, 0, -0.76);
+          g.add(wheel);
+          for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; const tooth = mesh(new THREE.BoxGeometry(0.05, 0.05, 0.06), brass, Math.cos(a) * 0.375, -0.76, Math.sin(a) * 0.375); tooth.rotation.y = -a; g.add(tooth); }
+          let seed = 5;
+          const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          for (let i = 0; i < 260; i++) { const a = random() * Math.PI * 2; const pin = mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.045, 6), metal('#ead9a8', 0.3), Math.cos(a) * 0.315, -0.56 + Math.floor(random() * 22) * 0.053, Math.sin(a) * 0.315); pin.rotation.set(0, -a, -Math.PI / 2, 'YXZ'); g.add(pin); }
+          g.rotation.set(0.3, 0.3, 1.05);
+          return g;
+        },
+      };
+
+      await Promise.all(['700 60px "Shippori Mincho"', '500 40px "Shippori Mincho"'].map((f) => document.fonts.load(f, '黒月荷物旅守護')));
+      window.items = {};
+      for (const [name, build] of Object.entries(ITEMS)) {
+        const scene = new THREE.Scene();
+        scene.environment = environment;
+        scene.environmentIntensity = 0.55;
+        const lamp = new THREE.SpotLight(0xffe2b8, 60, 0, 0.5, 0.6);
+        lamp.position.set(-2.4, 3.2, 3.6);
+        lamp.castShadow = true;
+        lamp.shadow.mapSize.set(1024, 1024);
+        const rim = new THREE.DirectionalLight(0x7fb0d8, 1.6);
+        rim.position.set(3, 1.5, -2.5);
+        scene.add(lamp, rim, build());
+        const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
+        camera.position.set(0, 0, 4.3);
+        renderer.render(scene, camera);
+        window.items[name] = renderer.domElement.toDataURL('image/png');
+        document.body.append(Object.assign(new Image(), { src: window.items[name], width: 220 }));
+      }
+      window.itemsReady = true;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+# The whole game on one machine: npm run secrets, then docker compose up -d --build
+name: last-train
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: train
+      POSTGRES_DB: train
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run "npm run secrets" first}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD-SHELL, 'pg_isready -U train -d train'], interval: 3s, timeout: 3s, retries: 20 }
+
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: build }
+    environment: { DATABASE_URL: &database 'postgresql://train:${POSTGRES_PASSWORD}@db:5432/train' }
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database
+      JWT_SECRET: ${JWT_SECRET:?run "npm run secrets" first}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    environment: { ASSET_ORIGIN: '${ASSET_ORIGIN:-}' }
+    ports: ['${PORT:-8080}:8080']
+    depends_on: { api: { condition: service_healthy } }
+
+volumes:
+  db:
