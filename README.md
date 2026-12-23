@@ -23,6 +23,8 @@ On a phone, the left thumb moves, dragging on the right looks around, and button
 
 The game saves by itself and has three slots of its own. Once it has loaded, it also plays without a network, and it can be installed from the browser's menu.
 
+It can be played at <https://p-kittisak.github.io/The-Last-Train/>. Saves stay on the device there.
+
 ## Run it with accounts
 
 Accounts carry saves between devices. They need the server in `apps/api`; without it the game works the same and saves on the device only.
@@ -58,6 +60,7 @@ Needs Node 20 or newer.
 | `npm test` | Unit and integration tests. The server's run on a real PostgreSQL that they start themselves |
 | `npm run typecheck` | TypeScript check of both parts |
 | `npm run e2e` | Plays every chapter and ending in Chrome, and checks every screen in 3 languages and 3 shapes |
+| `npm run e2e:safari -w @last-train/web` | The same tests in Safari's engine. Run `npx playwright install webkit` in `apps/web` first |
 | `npm run e2e:built` | Tests the finished build: offline play, accounts. Run `npm run build:api` first |
 
 To try it on a phone in the same Wi-Fi, run `npm run preview -- -- --host` and open the "Network" address it prints. Offline play and installing need HTTPS, so they do not work that way.

@@ -116,7 +116,7 @@ test('every surprise shows its face and then lets go', async ({ page }) => {
       await page.waitForTimeout(400);
       await bot.stage((s) => { s.player.yaw += Math.PI; });
     }
-    await page.waitForFunction(() => { const s = (window as any).__game.stage; return s.scares.busy || s.scares.cast.some((a: any) => a.root.visible); }, undefined, { timeout: 9000 });
+    await page.waitForFunction(() => { const s = (window as any).__game.stage; return s.scares.busy || s.scares.s.cast.some((a: any) => a.root.visible); }, undefined, { timeout: 9000 });
     await page.waitForFunction(() => !(window as any).__game.stage.scares.busy, undefined, { timeout: 9000 });
   }
   bot.healthy();
@@ -126,11 +126,21 @@ test.describe('with thumbs', () => {
   const { defaultBrowserType: _, ...phone } = devices['Pixel 7 landscape'];
   test.use(phone);
 
-  test('walking, looking and the buttons', async ({ page }) => {
+  test('walking, looking and the buttons', async ({ page, browserName }) => {
     const bot = await Bot.open(page);
     await bot.newGame();
-    const cdp = await page.context().newCDPSession(page);
-    const touch = (type: string, ...points: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+    const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]): Promise<void> => {
+      if (cdp) return void (await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }));
+      // Only Chrome lets a test put two real fingers on the screen. Elsewhere the page is told that they are there.
+      await page.evaluate(([name, list]) => {
+        const held = ((window as any).__fingers ??= []) as { on: Element; x: number; y: number }[];
+        Element.prototype.setPointerCapture = () => {};
+        const tell = (kind: string, id: number): void => void held[id]!.on.dispatchEvent(new PointerEvent(kind, { pointerId: id + 2, pointerType: 'touch', isPrimary: id === 0, clientX: held[id]!.x, clientY: held[id]!.y, bubbles: true, cancelable: true }));
+        if (name === 'touchEnd') held.splice(0).forEach((finger, id) => { held[id] = finger; tell('pointerup', id); });
+        else list.forEach(([x, y], id) => { held[id] = { on: held[id]?.on ?? document.elementFromPoint(x, y)!, x, y }; tell(name === 'touchStart' ? 'pointerdown' : 'pointermove', id); });
+      }, [type, points] as const);
+    };
     const { width, height } = page.viewportSize()!;
     const stick: [number, number] = [width * 0.14, height * 0.75];
     const before = await bot.stage((s) => ({ z: s.player.feet.z, yaw: s.player.yaw }));

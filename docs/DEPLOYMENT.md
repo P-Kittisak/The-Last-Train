@@ -6,6 +6,8 @@ Upload `apps/web/dist` to any static host. The build uses relative addresses, so
 
 Let browsers keep `assets/*` and everything with `?v=` in its address for ever, and ask again for the rest. [nginx.conf.template](../apps/web/nginx.conf.template) shows the rules, with the security headers.
 
+GitHub Pages: `.github/workflows/pages.yml` tests, builds and publishes at every push to `main`. **A push is therefore a public release.** The repository must be public (or on a paid plan), with Settings → Pages → Source set to *GitHub Actions*.
+
 ## Everything
 
 `docker-compose.yml` starts PostgreSQL, applies the migrations, then starts the server and the game. The game's nginx passes `/api/` on to the server, so both share one address.
