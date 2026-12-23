@@ -6,6 +6,9 @@ import { LULLABY } from '../src/engine/story/content/puzzles';
 import type { DoorId } from '../src/engine/world/layout';
 import { MESSAGES, type Locale, type MessageKey } from '../src/ui/i18n/messages';
 
+/** Without a graphics card a single frame can take a second. */
+const SLOW = process.env.CI || process.env.E2E_SOFTWARE ? 4 : 1;
+
 export interface Setup {
   locale?: Locale;
   quality?: 'low' | 'medium' | 'high';
@@ -21,7 +24,7 @@ export class Bot {
 
   private constructor(readonly page: Page, private readonly setup: Setup) {
     this.locale = setup.locale ?? 'en';
-    page.setDefaultTimeout(15_000);
+    page.setDefaultTimeout(15_000 * SLOW);
     page.on('pageerror', (e) => this.errors.push(String(e.stack ?? e)));
     page.on('console', (m) => {
       if (m.type() === 'error' && !/favicon|kaspersky/i.test(m.text() + m.location().url)) this.errors.push(m.text());
@@ -78,7 +81,7 @@ export class Bot {
   }
 
   async phase(wanted: string, timeout = 10_000): Promise<void> {
-    await this.page.waitForFunction((w) => (window as unknown as { __game?: Game }).__game?.currentPhase === w, wanted, { timeout });
+    await this.page.waitForFunction((w) => (window as unknown as { __game?: Game }).__game?.currentPhase === w, wanted, { timeout: timeout * SLOW });
   }
 
   /** Private parts of the running train. Only for arranging a scene and for looking at results. */
@@ -130,12 +133,22 @@ export class Bot {
     await expect(this.page.getByTestId('prompt')).toBeVisible();
   }
 
-  /** Presses the use key once the game listens: during a scare it holds the player still. */
+  /** Presses the use key once the game listens. A scare holds the player still, so a press that meets one is made again. */
   async interact(): Promise<void> {
-    await this.page.waitForFunction(() => !(window as any).__game.stage.scares.busy);
-    await this.stage((s) => { const real = s.interaction.interact; s.interaction.interact = function (this: unknown) { s.used = true; s.interaction.interact = real; real.call(this); }; s.used = false; });
-    await this.page.keyboard.press('KeyE');
-    await this.page.waitForFunction(() => (window as any).__game.stage.used);
+    await this.stage((s) => {
+      s.used = s.startled = false;
+      const real = s.interaction.interact; const input = s.handleInput;
+      s.interaction.interact = function (this: unknown) { s.used = true; s.interaction.interact = real; s.handleInput = input; real.call(this); };
+      s.handleInput = function (this: unknown, frame: { pressed: Set<string> }) { if (s.scares.busy && frame.pressed.has('interact')) s.startled = true; input.call(this, frame); };
+    });
+    for (let tries = 0; tries < 5; tries++) {
+      await this.page.waitForFunction(() => !(window as any).__game.stage.scares.busy);
+      await this.stage((s) => { s.startled = false; });
+      await this.page.keyboard.press('KeyE');
+      await this.page.waitForFunction(() => { const s = (window as any).__game.stage; return s.used || s.startled; });
+      if (await this.stage((s) => s.used)) return;
+    }
+    throw new Error('A scare met every press of the use key');
   }
 
   async closePaper(): Promise<void> {
@@ -187,14 +200,14 @@ export class Bot {
     // The story opens some doors by itself, and then the key would shut them again.
     await expect(async () => {
       if (await this.stage((s, id) => s.door(id).motion.shut, door)) await this.interact();
-      await this.page.waitForFunction((id) => (window as any).__game.stage.door(id).motion.state === 'open', door, { timeout: 2000 });
-    }).toPass({ timeout: 12_000 });
+      await this.page.waitForFunction((id) => (window as any).__game.stage.door(id).motion.state === 'open', door, { timeout: 2000 * SLOW });
+    }).toPass({ timeout: 20_000 * SLOW });
   }
 
   private async walk<A>(until: (arg: A) => boolean, arg: A): Promise<void> {
     await this.page.keyboard.down('KeyW');
     try {
-      await this.page.waitForFunction(until as never, arg as never, { timeout: 15_000, polling: 30 });
+      await this.page.waitForFunction(until as never, arg as never, { timeout: 15_000 * SLOW, polling: 30 });
     } finally {
       await this.page.keyboard.up('KeyW');
     }

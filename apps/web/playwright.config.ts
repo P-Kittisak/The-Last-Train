@@ -19,7 +19,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}/`,
     channel: process.env.CI ? undefined : 'chrome',
-    viewport: { width: 1280, height: 720 },
+    viewport: SOFTWARE ? { width: 640, height: 360 } : { width: 1280, height: 720 },
     screenshot: 'only-on-failure',
     launchOptions: { args: [...(SOFTWARE ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist']), '--autoplay-policy=no-user-gesture-required'] },
   },

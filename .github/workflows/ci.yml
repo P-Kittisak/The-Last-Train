@@ -29,7 +29,7 @@ jobs:
   # The machines have no graphics card, so only a part of the browser tests runs here. Run them all with `npm run e2e`.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env: { E2E_WORKERS: 2 }
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
         working-directory: apps/web
       - run: npm run build:api
       - run: npm run e2e:built
-      - run: npm run e2e -- -- -g "(desktop en|portrait th|landscape ja)"
+      - run: npm run e2e -- -- -g "(portrait th|landscape ja)"
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: failures, path: apps/web/node_modules/.cache/e2e*, include-hidden-files: true }
