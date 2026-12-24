@@ -203,8 +203,11 @@ export class Bot {
     await expect(async () => {
       await this.page.waitForFunction(() => !(window as any).__game.stage.gripped);
       await this.stage((s, yaw) => { s.player.yaw = yaw; s.player.pitch = -0.1; }, forward ? 0 : Math.PI);
-      await expect(this.page.getByTestId('prompt')).toBeVisible();
-      if (await this.stage((s, id) => s.door(id).motion.shut, door)) await this.interact();
+      if (await this.stage((s, id) => s.door(id).motion.shut, door)) {
+        // Until the next picture the key still belongs to whatever was used before.
+        await expect(this.page.getByTestId('prompt')).toHaveText(new RegExp(this.t('prompt.door.open')), { timeout: 2000 * SLOW });
+        await this.interact();
+      }
       await this.page.waitForFunction((id) => (window as any).__game.stage.door(id).motion.state === 'open', door, { timeout: 2000 * SLOW });
     }).toPass({ timeout: 20_000 * SLOW });
   }
