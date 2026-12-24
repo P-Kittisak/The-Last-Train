@@ -8,12 +8,13 @@ import { EventDirector } from '../director/EventDirector';
 import type { InputFrame } from '../input/types';
 import { InteractionSystem } from '../interaction/InteractionSystem';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { Compulsion } from '../player/Compulsion';
 import { FirstPersonView } from '../player/FirstPersonView';
 import { Player } from '../player/Player';
 import { disposeScene } from '../render/disposeScene';
 import { FloorReflection } from '../render/FloorReflection';
 import type { QualityProfile } from '../render/quality';
-import { HIDE_IDS, PROP_IDS, type CarId, type DocumentId, type HideId, type PromptId, type PropId } from '../story/ids';
+import { HIDE_IDS, PROP_IDS, type CarId, type DocumentId, type HideId, type PromptId, type PropId, type SoundId } from '../story/ids';
 import type { GameState } from '../story/state';
 import { Story, type StoryEvent } from '../story/Story';
 import { buildCarMesh, buildGangwayMesh } from './CarMesh';
@@ -24,7 +25,7 @@ import { ModelLibrary, type PersonName } from './ModelLibrary';
 import { Actor, Crowd, CrowdPoses } from './people';
 import { HIDE_PLACES, PROP_PLACES } from './places';
 import { PLANS, type ModelName } from './plans';
-import { Scares } from './Scares';
+import { SCARE_SOUNDS, Scares } from './Scares';
 import { PAPER_TEXT } from './papers';
 import { PropViews, type CarLook } from './PropViews';
 import { SlidingDoor } from './SlidingDoor';
@@ -45,6 +46,9 @@ const SANITY = {
 const AMBUSH_PAPER: DocumentId = 'newspaper';
 const STEP_LENGTH = 0.74;
 const HOLD_BREATH = 6;
+/** Seconds: the player's head is turned to the hunter and held there, and it gives them a moment to run. */
+const MEETING = { turn: 0.18, hold: 0.8, start: 0.45 } as const;
+const GREETING: Readonly<Record<GhostId, SoundId>> = { conductor: 'shriek3', passenger: 'shriek2', faceless: 'shriek4' };
 
 const modelNames = (): ModelName[] => {
   const names = new Set<ModelName>();
@@ -75,6 +79,10 @@ export class TrainStage implements Stage {
   private readonly threats: Threats;
   private readonly horrors: Horrors;
   private readonly scares: Scares;
+  private readonly gaze = new Compulsion();
+  /** Seconds left of coming face to face with a hunter. */
+  private meeting = 0;
+  private readonly met = new Vector3();
   /** Seconds until something is there when the paper comes down, or null. */
   private ambush: number | null = null;
   private reading: DocumentId | null = null;
@@ -155,20 +163,33 @@ export class TrainStage implements Stage {
       { conductor: actor('conductor'), passenger: actor('sleeper'), faceless: actor('faceless') },
       audio,
       { locked: (id) => id === 'lastCar.rear' || id === 'passengerA.front', passable: (id) => door(id).motion.passable, openDoor: (id) => door(id).open() },
-      this.random, (ghost) => this.onCaught(ghost),
+      this.random,
+      {
+        caught: (ghost) => this.onCaught(ghost), met: (ghost) => this.onMet(ghost),
+        addressed: (ghost) => this.gaze.to(this.threats.actor(ghost).faceAt(this.met), 0.45, 0.2),
+      },
     );
     const [woman, child] = [actor('sleeper'), actor('lostchild')];
     this.scares = new Scares({
-      layout, lights: this.lights, audio, cast: [woman, child, actor('faceless')],
-      shake: (amount) => this.view.shake(amount), drain: (amount) => this.story.calm(-amount),
+      layout, lights: this.lights, audio, gaze: this.gaze, cast: [woman, child, actor('faceless')],
+      room: (direction, limit) => physics.distance(this.view.camera.position, direction, limit), safe: () => !this.threats.hunted,
+      shake: (amount) => this.jolt(amount), drain: (amount) => this.story.calm(-amount),
     }, this.random);
     this.horrors = new Horrors({
       layout, lights: this.lights, crowds: this.crowds, straps: this.straps, doors: this.doors, clutter: this.clutter, audio,
-      face: woman, figure: child, scares: this.scares,
+      face: woman, figure: child, scares: this.scares, gaze: this.gaze, safe: () => !this.threats.hunted,
+      surprise: (id) => {
+        if (this.threats.hunted) return;
+        this.director.note(id);
+        this.horrors.play(id);
+      },
       shake: (amount) => this.view.shake(amount), noise: (at, radius) => this.makeNoise(at, radius),
       drain: (amount) => this.story.calm(-amount), wakeSleeper: () => this.threats.wakeSleeper({ x: this.player.feet.x, z: this.player.feet.z }),
     }, this.random);
     this.director = new EventDirector(this.random, (id) => this.horrors.play(id));
+
+    // Fetched on demand, the first scream would come after the face.
+    audio.preload(SCARE_SOUNDS);
 
     // Rapier only sees new colliders after a step.
     physics.step();
@@ -190,6 +211,11 @@ export class TrainStage implements Stage {
     return this.hiding !== null;
   }
 
+  /** The player can do nothing but look. */
+  private get gripped(): boolean {
+    return this.scares.busy || this.gaze.active;
+  }
+
   /** A copy that can be stored: the story's state plus where the player stands right now. */
   snapshot(): GameState {
     const { feet, yaw } = this.player;
@@ -199,8 +225,9 @@ export class TrainStage implements Stage {
   }
 
   handleInput(input: InputFrame): void {
-    if (this.scares.busy) {
-      this.player.handleInput({ ...input, moveX: 0, moveY: 0, sprint: false, pressed: new Set() });
+    if (this.gripped) {
+      const look = this.gaze.active ? { lookX: 0, lookY: 0 } : {};
+      this.player.handleInput({ ...input, ...look, moveX: 0, moveY: 0, sprint: false, pressed: new Set() });
       return;
     }
     if (this.hiding) {
@@ -228,19 +255,24 @@ export class TrainStage implements Stage {
       this.horrors.play('inFace');
     }
     for (const door of this.doors) door.fixedUpdate(step, this.player.feet);
-    if (!this.hiding) this.player.fixedUpdate(step, this.scares.busy ? { ...input, moveX: 0, moveY: 0 } : input);
+    if (!this.hiding) this.player.fixedUpdate(step, this.gripped ? { ...input, moveX: 0, moveY: 0 } : input);
     this.physics.step();
     this.story.state.playSeconds += step;
     this.trackPlace();
     this.footsteps();
     const hunted = this.hunted();
-    this.threats.update(step, hunted, this.noise);
-    this.noise = null;
-    this.feel(step, hunted);
+    if (this.meeting > 0) {
+      this.meeting -= step;
+      if (this.meeting <= MEETING.start && !this.scares.busy) this.lights.glare = null;
+    } else {
+      this.threats.update(step, hunted, this.noise);
+      this.noise = null;
+      this.feel(step, hunted);
+    }
     if (this.story.over || this.story.modal) return;
     this.director.update(step, {
       car: this.story.state.place.car, sanity: this.story.state.sanity, hunted: this.threats.hunted,
-      nearest: this.threats.nearest(this.player.feet), torch: hunted.torch, still: this.hidden || this.player.speed < 0.1,
+      nearest: this.threats.nearest(this.player.feet), torch: hunted.torch, still: this.hidden || this.player.speed < 0.1, hidden: this.hidden,
     });
   }
 
@@ -248,6 +280,8 @@ export class TrainStage implements Stage {
     this.time += delta;
     const { camera } = this.view;
     this.view.unrest = Math.max(0, 1 - this.mind / 0.6);
+    this.gaze.update(delta, this.player, camera.position);
+    this.view.staring = this.gaze.staring;
     this.view.update(this.player, this.time, delta, alpha);
     if (this.hiding) this.events.emit('prompt', 'leaveHiding');
     else this.interaction.update(camera.position, this.view.direction);
@@ -284,7 +318,7 @@ export class TrainStage implements Stage {
   }
 
   applySettings(settings: GameSettings, quality: QualityProfile): void {
-    this.reduceMotion = settings.reduceMotion;
+    this.reduceMotion = this.gaze.instant = settings.reduceMotion;
     this.view.configure(settings.fov, quality.shadows, settings.reduceMotion);
     this.lights.setLightCount(quality.lampLights);
     this.reflection.enabled = quality.reflections;
@@ -341,7 +375,11 @@ export class TrainStage implements Stage {
     for (const spec of this.layout.doors) {
       const door = new SlidingDoor(spec, this.physics, {
         locked: (id) => this.story.doorLocked(id),
-        tryOpen: (id) => this.tryDoor(id),
+        tryOpen: (id) => {
+          const opens = this.tryDoor(id);
+          if (opens) this.lurk(id);
+          return opens;
+        },
         moved: (moved, opening) => {
           this.audio.play(opening ? 'door_open' : 'door_close', { x: 0, y: 1, z: moved.spec.z });
           this.makeNoise({ x: 0, z: moved.spec.z }, NOISE.door);
@@ -487,6 +525,32 @@ export class TrainStage implements Stage {
     if (id !== AMBUSH_PAPER && !this.director.ambush({ hunted: this.threats.hunted })) return;
     if (id === AMBUSH_PAPER) this.director.note('inFace');
     this.ambush = 0.25 + this.random() * 0.9;
+  }
+
+  /** Every door is an opportunity. */
+  private lurk(id: DoorId): void {
+    if (this.story.state.chapter !== 'finale' && this.director.ambush({ hunted: this.threats.hunted }, 'doorway')) this.scares.doorway(this.view.camera, this.door(id).spec.z);
+  }
+
+  /** Eye to eye with something that hunts. Everything stands still for as long as the player cannot move. */
+  private onMet(ghost: GhostId): void {
+    if (this.scares.busy || this.threats.seizing) return;
+    this.meeting = MEETING.turn + MEETING.hold + MEETING.start;
+    this.threats.halt();
+    this.gaze.to(this.threats.actor(ghost).faceAt(this.met), MEETING.turn, MEETING.hold, 1);
+    // Whatever the lamps do, the face is seen.
+    const { x, y, z } = this.met;
+    const eye = this.view.camera.position;
+    const near = 0.75 / Math.hypot(eye.x - x, eye.z - z);
+    this.lights.glare = { at: new Vector3(x + (eye.x - x) * near, y - 0.25, z + (eye.z - z) * near), power: 1.1 };
+    this.audio.startle(GREETING[ghost]);
+    this.jolt(1.8);
+  }
+
+  private jolt(amount: number): void {
+    this.view.shake(amount);
+    // Felt in the hands, on phones that can.
+    if (amount > 1 && !this.reduceMotion) navigator.vibrate?.([Math.round(amount * 60), 40, Math.round(amount * 90)]);
   }
 
   private onCaught(ghost: GhostId): void {

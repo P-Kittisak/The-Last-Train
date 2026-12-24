@@ -11,7 +11,7 @@ apps/web/src/engine    plain TypeScript; never imports Vue (a test enforces this
   config/              all tunable numbers
   input/               desktop and touch sources merged into one InputFrame
   physics/             the only code that touches Rapier
-  player/              movement rules (Player) and camera + torch (FirstPersonView)
+  player/              movement rules (Player), camera + torch (FirstPersonView), forced looks (Compulsion)
   interaction/         what is under the crosshair
   render/              renderer, quality tiers, adaptive resolution, floor reflection, film look
   world/               train layout, carriages, doors, lamps, people, scares, scenery
@@ -62,6 +62,14 @@ Passwords are hashed with scrypt. Access tokens live for minutes; refresh tokens
 ## Offline
 
 The build puts a hash of each file's content into its address. The service worker may therefore keep files for ever, and drops those that a new version no longer uses. Only the page itself is asked for again each time.
+
+## Scares
+
+`director/EventDirector.ts` decides when, `world/Scares.ts` how. Both roll dice: the wait between two surprises has no rhythm, and each kind varies in direction, delay, voice and face. Some come to nothing, some are followed by a second one.
+
+A face appears at a place in the carriage, not on the lens. `player/Compulsion.ts` then turns the player's head to it, and the player can neither look away nor walk until it lets go. The same happens when a ghost that hunts comes into view; it stands still for as long as the player cannot move, and a moment longer.
+
+`AudioSystem.startle()` clears the way for the scream: the other sounds drop, the filter of a failing mind opens, and a limiter keeps the sum from clipping. The sounds are fetched while the train loads, so the first one is on time.
 
 ## Hair
 

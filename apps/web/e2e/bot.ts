@@ -101,7 +101,7 @@ export class Bot {
   async use(...props: PropId[]): Promise<this> {
     for (const id of props) {
       await this.look(id);
-      await this.interact();
+      await this.interact(id);
       if (await this.page.evaluate(() => (window as any).__game.stage.story.modal?.kind === 'document')) await this.closePaper();
     }
     return this;
@@ -109,6 +109,7 @@ export class Bot {
 
   /** Finds a place on the floor from which the thing can be reached. */
   async look(id: PropId): Promise<void> {
+    await this.page.waitForFunction(() => !(window as any).__game.stage.gripped);
     await this.stage((s) => { s.hiding = null; s.view.perch = null; });
     const found = await this.page.evaluate(async (prop) => {
       const s = (window as any).__game.stage;
@@ -134,15 +135,17 @@ export class Bot {
   }
 
   /** Presses the use key once the game listens. A scare holds the player still, so a press that meets one is made again. */
-  async interact(): Promise<void> {
+  async interact(at?: PropId): Promise<void> {
     await this.stage((s) => {
       s.used = s.startled = false;
       const real = s.interaction.interact; const input = s.handleInput;
       s.interaction.interact = function (this: unknown) { s.used = true; s.interaction.interact = real; s.handleInput = input; real.call(this); };
-      s.handleInput = function (this: unknown, frame: { pressed: Set<string> }) { if (s.scares.busy && frame.pressed.has('interact')) s.startled = true; input.call(this, frame); };
+      s.handleInput = function (this: unknown, frame: { pressed: Set<string> }) { if (s.gripped && frame.pressed.has('interact')) s.startled = true; input.call(this, frame); };
     });
     for (let tries = 0; tries < 5; tries++) {
-      await this.page.waitForFunction(() => !(window as any).__game.stage.scares.busy);
+      await this.page.waitForFunction(() => !(window as any).__game.stage.gripped);
+      // It also turns the head away.
+      if (at && tries > 0) await this.look(at);
       await this.stage((s) => { s.startled = false; });
       await this.page.keyboard.press('KeyE');
       await this.page.waitForFunction(() => { const s = (window as any).__game.stage; return s.used || s.startled; });
@@ -159,7 +162,7 @@ export class Bot {
   /** Talks to somebody and picks the given answers by clicking them. */
   async talk(id: PropId, ...picks: ReplyId[]): Promise<this> {
     await this.look(id);
-    await this.interact();
+    await this.interact(id);
     return this.answer(...picks);
   }
 
@@ -180,8 +183,8 @@ export class Bot {
   /** Opens a door by hand and walks through it. */
   async through(door: DoorId, to: CarId): Promise<this> {
     const forward = await this.approach(door);
-    await this.openAhead(`${to}.${forward ? 'rear' : 'front'}` as DoorId);
-    await this.walk((car) => (window as any).__game.stage.story.state.place.car === car, to);
+    await this.openAhead(`${to}.${forward ? 'rear' : 'front'}` as DoorId, forward);
+    await this.walk(forward, (car) => (window as any).__game.stage.story.state.place.car === car, to);
     return this;
   }
 
@@ -189,27 +192,32 @@ export class Bot {
   async approach(door: DoorId): Promise<boolean> {
     const forward = door.endsWith('.front');
     await this.standAt(door.split('.')[0] as CarId, 0, forward ? -7.9 : 7.9, forward ? 0 : Math.PI, -0.1);
-    await this.openAhead(door);
-    await this.walk((id) => { const s = (window as any).__game.stage; return Math.abs(s.player.feet.z - s.door(id).spec.z) > 0.35 && Math.sign(s.player.feet.z - s.door(id).spec.z) === (id.endsWith('.front') ? -1 : 1); }, door);
+    await this.openAhead(door, forward);
+    await this.walk(forward, (id) => { const s = (window as any).__game.stage; return Math.abs(s.player.feet.z - s.door(id).spec.z) > 0.35 && Math.sign(s.player.feet.z - s.door(id).spec.z) === (id.endsWith('.front') ? -1 : 1); }, door);
     return forward;
   }
 
-  private async openAhead(door: DoorId): Promise<void> {
+  private async openAhead(door: DoorId, forward: boolean): Promise<void> {
     if (await this.stage((s, id) => s.door(id).motion.state === 'open', door)) return;
-    await expect(this.page.getByTestId('prompt')).toHaveText(new RegExp(this.t('prompt.door.open')));
     // The story opens some doors by itself, and then the key would shut them again.
     await expect(async () => {
+      await this.page.waitForFunction(() => !(window as any).__game.stage.gripped);
+      await this.stage((s, yaw) => { s.player.yaw = yaw; s.player.pitch = -0.1; }, forward ? 0 : Math.PI);
+      await expect(this.page.getByTestId('prompt')).toBeVisible();
       if (await this.stage((s, id) => s.door(id).motion.shut, door)) await this.interact();
       await this.page.waitForFunction((id) => (window as any).__game.stage.door(id).motion.state === 'open', door, { timeout: 2000 * SLOW });
     }).toPass({ timeout: 20_000 * SLOW });
   }
 
-  private async walk<A>(until: (arg: A) => boolean, arg: A): Promise<void> {
+  private async walk<A>(forward: boolean, until: (arg: A) => boolean, arg: A): Promise<void> {
+    // Whoever is made to look elsewhere on the way turns back and walks on.
+    const watch = await this.page.evaluateHandle((yaw) => { const s = (window as any).__game.stage; return setInterval(() => { if (!s.gripped) s.player.yaw = yaw; }, 30); }, forward ? 0 : Math.PI);
     await this.page.keyboard.down('KeyW');
     try {
       await this.page.waitForFunction(until as never, arg as never, { timeout: 15_000 * SLOW, polling: 30 });
     } finally {
       await this.page.keyboard.up('KeyW');
+      await this.page.evaluate((id) => clearInterval(id), watch);
     }
   }
 

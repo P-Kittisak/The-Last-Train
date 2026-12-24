@@ -1,6 +1,7 @@
 import { Vector3, type InstancedMesh, type PerspectiveCamera } from 'three';
 import type { AudioSystem } from '../audio/AudioSystem';
-import type { CarId, HorrorId } from '../story/ids';
+import type { Compulsion } from '../player/Compulsion';
+import type { CarId, HorrorId, StartleId } from '../story/ids';
 import { CAR, type TrainLayout } from './layout';
 import type { HangingStraps } from './HangingStraps';
 import type { Actor, Crowd } from './people';
@@ -20,6 +21,12 @@ export interface HorrorStage {
   figure: Actor;
   audio: AudioSystem;
   scares: Scares;
+  /** Turns the player's head. */
+  gaze: Compulsion;
+  /** False while something that can really hurt is after the player. */
+  safe(): boolean;
+  /** One thing leads to another. */
+  surprise(id: StartleId): void;
   shake(amount: number): void;
   /** Something the ghosts can hear. */
   noise(at: { x: number; z: number }, radius: number): void;
@@ -126,10 +133,16 @@ export class Horrors {
         s.face.gaze = here;
         s.face.play('idle', 0);
         let seen = false;
-        this.run('face', 6, () => {
-          if (seen || !this.sees(root.position, 1.35)) return;
+        // It does not like to be overlooked.
+        const patience = 6 - (1.6 + this.random() * 2.4);
+        this.run('face', 6, (left) => {
+          if (seen) return;
+          const overlooked = left < patience && s.safe() && here.distanceTo(root.position) < 4;
+          if (!overlooked && !this.sees(root.position, 1.35)) return;
           seen = true;
-          s.audio.play('sting', undefined, 0.75);
+          if (overlooked) s.audio.play('bang', root.position, 0.8);
+          s.gaze.to(s.face.faceAt(new Vector3()), 0.2, 0.75, 1);
+          s.audio.play('sting', undefined, 1);
           s.drain(8);
           this.after(0.9, () => { s.lights.blackout(0.35); root.visible = false; });
         }, () => (root.visible = false));
@@ -177,10 +190,13 @@ export class Horrors {
         this.run('figure', 9, () => {
           if (seen || !this.sees(root.position, 1.2)) return;
           seen = this.time;
-          s.audio.play('breath', root.position);
+          s.audio.play('croak', root.position, 1.4);
           s.drain(6);
+          if (s.safe()) s.gaze.to(s.figure.faceAt(new Vector3()), 0.4, 1.2, 1);
           this.after(1.5, () => { s.lights.blackout(0.5); s.audio.play('buzz', root.position); });
           this.after(1.7, () => (root.visible = false));
+          // Gone from there does not mean gone.
+          if (this.random() < 0.4) this.after(2.4 + this.random() * 2, () => s.surprise(this.random() < 0.5 ? 'inFace' : 'behind'));
         }, () => (root.visible = false));
         break;
       }
@@ -196,7 +212,18 @@ export class Horrors {
       case 'rush':
       case 'hanging':
       case 'windowSlam':
+      case 'approach':
+      case 'ceiling':
+      case 'decoy':
+      case 'doorway':
         s.scares.play(id, camera, this.car);
+        break;
+      case 'hush':
+        // Not a sound, not even from the wheels. Most of the time that is all there is to it.
+        s.audio.hush(2.6 + this.random() * 1.6);
+        s.lights.surge(0.5);
+        if (this.random() < 0.5) this.after(1.4, () => s.audio.play('croak', { x: this.side(), y: 1.5, z: here.z + this.behind() * 3 }, 0.7));
+        s.drain(2);
         break;
       case 'brake':
         s.audio.play('brake');

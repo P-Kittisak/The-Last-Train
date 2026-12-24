@@ -316,6 +316,12 @@ export class Actor {
     this.current = name;
   }
 
+  /** Where the face is now. */
+  faceAt(out: Vector3): Vector3 {
+    this.root.updateMatrixWorld(true);
+    return this.face.getWorldPosition(out);
+  }
+
   /** Moves the whole body so that the face is exactly there. */
   headTo(face: Vector3): void {
     this.root.updateMatrixWorld(true);

@@ -19,7 +19,7 @@ All ten phases are built.
 
 - **Not tried on real phones.** They were emulated in Chrome and in WebKit, the engine of Safari. WebKit on Windows has no Web Audio, so sound on an iPhone is untested. The frame rate on a phone is therefore unknown; the low setting is meant for them.
 - **Sounds were checked by measurement only** (loudness, length, clipping, loops), not by ear.
-- The CI workflow has not run on GitHub yet. Its commands were tried on Windows. It runs only a part of the browser tests, because its machines have no graphics card.
+- The CI workflow runs only a part of the browser tests, because its machines have no graphics card.
 - No password reset and no e-mail confirmation: both need a mail service. A forgotten password means a new account; the saves on the device stay.
 - Textures are WebP, not KTX2. They are smaller to download but take more graphics memory. Weak devices load the people at half size instead.
 - Physics is a 1.6 MB download (compressed), because Rapier ships its WebAssembly inside the script.

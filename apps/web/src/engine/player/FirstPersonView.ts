@@ -7,6 +7,8 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Player } from './Player';
 
 const TORCH_REACH = 9;
+/** Share of the field of view lost while staring hardest. */
+const STARE = 0.52;
 
 /** Turns the player's state into a camera and a hand-held torch. */
 export class FirstPersonView {
@@ -17,6 +19,9 @@ export class FirstPersonView {
   perch: { x: number; y: number; z: number } | null = null;
   /** 0 calm, 1 breaking: the picture starts to swim. */
   unrest = 0;
+  /** Eyes that cannot look away narrow the picture, 0..1. */
+  staring = 0;
+  private stare = 0;
   private readonly perched = new Vector3();
   private perchBlend = 0;
   private jolt = 0;
@@ -52,7 +57,7 @@ export class FirstPersonView {
 
   resize(aspect: number): void {
     this.camera.aspect = aspect;
-    this.camera.fov = verticalFov(this.preferredFov, aspect);
+    this.camera.fov = verticalFov(this.preferredFov, aspect) * (1 - STARE * this.stare);
     this.camera.updateProjectionMatrix();
   }
 
@@ -73,6 +78,11 @@ export class FirstPersonView {
       eye.y + Math.sin(stride) * HEAD_BOB.vertical * this.bob + sway.y * motion,
       eye.z - Math.sin(player.yaw) * side,
     );
+    const stare = lerp(this.stare, this.staring * motion, damp(this.staring ? 12 : 4, delta));
+    if (Math.abs(stare - this.stare) > 1e-4) {
+      this.stare = stare;
+      this.resize(camera.aspect);
+    }
     if (this.perch) this.perched.set(this.perch.x, this.perch.y, this.perch.z);
     this.perchBlend = lerp(this.perchBlend, this.perch ? 1 : 0, damp(7, delta));
     if (this.perchBlend > 0.001) camera.position.lerp(this.perched, this.perchBlend);

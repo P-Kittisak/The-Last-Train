@@ -108,8 +108,10 @@ test('a hidden player is not found, one in the open is caught', async ({ page })
 test('every surprise shows its face and then lets go', async ({ page }) => {
   const bot = await Bot.open(page, { quality: 'high' });
   await bot.startAt('ch1');
-  for (const scare of ['inFace', 'rush', 'hanging', 'windowSlam', 'behind']) {
+  for (const scare of ['inFace', 'rush', 'hanging', 'windowSlam', 'approach', 'ceiling', 'decoy', 'behind']) {
     await bot.standAt('passengerB', 0, 2);
+    // One at a time: what may follow is chance.
+    await bot.stage((s) => { s.scares.pending = s.scares.waiting = null; });
     await bot.stage((s, id) => s.horrors.play(id), scare);
     if (scare === 'behind') {
       // She stands where nobody is looking.
@@ -119,6 +121,33 @@ test('every surprise shows its face and then lets go', async ({ page }) => {
     await page.waitForFunction(() => { const s = (window as any).__game.stage; return s.scares.busy || s.scares.s.cast.some((a: any) => a.root.visible); }, undefined, { timeout: 9000 });
     await page.waitForFunction(() => !(window as any).__game.stage.scares.busy, undefined, { timeout: 9000 });
   }
+  bot.healthy();
+});
+
+test('a ghost that hunts makes the player look it in the face', async ({ page }) => {
+  const bot = await Bot.open(page, { haunted: true });
+  await bot.startAt('ch3');
+  await bot.stage((s) => { s.director.update = () => {}; s.random = () => 0.5; s.threats.random = () => 0.5; s.story.set('ledgerRead'); s.threats.arrange(); });
+  // He comes from behind.
+  await bot.stage((s) => { const him = s.threats.ghosts.conductor; s.player.teleport(s.worldPlace('storage', 0, 3), 0); him.moveTo({ x: 0, z: s.worldPlace('storage', 0, 7).z }); him.yaw = Math.PI; him.alert({ x: 0, z: s.player.feet.z }); });
+  await page.waitForFunction(() => (window as any).__game.stage.gaze.active);
+  await page.waitForFunction(() => { const s = (window as any).__game.stage; return s.view.direction.z > 0.95; });
+  // Then the player is free again, and has been given a moment.
+  await page.waitForFunction(() => !(window as any).__game.stage.gripped);
+  expect(await bot.stage((s) => s.story.state.timesCaught)).toBe(0);
+  bot.healthy();
+});
+
+test('sometimes somebody waits behind a door', async ({ page }) => {
+  const bot = await Bot.open(page);
+  await bot.startAt('ch2');
+  await bot.standAt('dining', 0, -7.8);
+  await bot.stage((s) => { s.director.ambush = (_: unknown, id: string) => id === 'doorway'; });
+  await expect(page.getByTestId('prompt')).toBeVisible();
+  await bot.interact();
+  await page.waitForFunction(() => (window as any).__game.stage.scares.s.cast.some((a: any) => a.root.visible));
+  await page.waitForFunction(() => !(window as any).__game.stage.gripped);
+  expect(await bot.stage((s) => s.door('dining.front').motion.shut)).toBe(false);
   bot.healthy();
 });
 

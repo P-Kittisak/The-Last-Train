@@ -1,4 +1,4 @@
-import { clamp, damp } from '../core/math';
+import { clamp, damp, turnBetween } from '../core/math';
 import type { DoorId } from '../world/layout';
 import { FACELESS, SLEEPER, type Archetype } from './archetypes';
 import type { NavGraph, PathStep, Spot } from './NavGraph';
@@ -127,7 +127,7 @@ export class Ghost {
     // A torch gives you away from afar; crouching in the dark halves the distance.
     const reach = range * (s.torch ? 1.25 : 1) * (s.crouching && !s.torch ? 0.55 : 1);
     if (distance > reach) return false;
-    return distance < 1 || Math.abs(turn(this.yaw, Math.atan2(dx, dz))) < halfAngle;
+    return distance < 1 || Math.abs(turnBetween(this.yaw, Math.atan2(dx, dz))) < halfAngle;
   }
 
   private perceive(step: number, s: Senses): void {
@@ -328,16 +328,10 @@ export class Ghost {
 
   private face(spot: Spot, step: number): void {
     const wanted = Math.atan2(spot.x - this.position.x, spot.z - this.position.z);
-    this.yaw += turn(this.yaw, wanted) * damp(7, step);
+    this.yaw += turnBetween(this.yaw, wanted) * damp(7, step);
   }
 
   private distanceTo(spot: Spot): number {
     return Math.hypot(spot.x - this.position.x, spot.z - this.position.z);
   }
-}
-
-/** Shortest way from one heading to another. */
-function turn(from: number, to: number): number {
-  const d = (to - from) % (Math.PI * 2);
-  return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d;
 }

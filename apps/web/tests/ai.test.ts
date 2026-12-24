@@ -114,7 +114,7 @@ describe('Ghost', () => {
 });
 
 describe('EventDirector', () => {
-  const mood: Mood = { car: 'passengerB', sanity: 90, hunted: false, nearest: Infinity, torch: true, still: false };
+  const mood: Mood = { car: 'passengerB', sanity: 90, hunted: false, nearest: Infinity, torch: true, still: false, hidden: false };
   const play = (minutes: number, change: Partial<Mood> = {}, seed = 3): { id: HorrorId; at: number }[] => {
     const seen: { id: HorrorId; at: number }[] = [];
     let t = 0;

@@ -27,6 +27,17 @@ export const SLEEPER_SEAT = { side: 1, z: 6.75 } as const;
 /** First meeting: he comes to inspect the ticket. */
 const INSPECTION = { delay: 7, speed: 1.2, distance: 1.35, retry: 14 } as const;
 
+/** The moment a hunter and the player see each other: how near, and how long until it may happen again with the same one. */
+const MEETING = { near: 2.2, far: 10, apart: 50, chance: 0.8, askAgain: 12 } as const;
+
+export interface GhostNews {
+  caught(ghost: GhostId): void;
+  /** It is after the player, in plain view, and the player may not even know. */
+  met(ghost: GhostId): void;
+  /** It has walked up and is about to speak. */
+  addressed(ghost: GhostId): void;
+}
+
 /** Puts the ghosts on the train when the story calls for them, and shows what their minds decide. */
 export class Threats {
   readonly nav: NavGraph;
@@ -38,6 +49,7 @@ export class Threats {
   private inspecting = false;
   private leaving = 0;
   private stride: Record<GhostId, number> = { conductor: 0, passenger: 0, faceless: 0 };
+  private readonly sinceMet: Record<GhostId, number> = { conductor: Infinity, passenger: Infinity, faceless: Infinity };
   private readonly scratch = new Vector3();
   private readonly forward = new Vector3();
 
@@ -48,12 +60,12 @@ export class Threats {
     private readonly actors: Record<GhostId, Actor>,
     private readonly audio: AudioSystem,
     private readonly doors: GhostWorld,
-    random: () => number,
-    private readonly onCatch: (ghost: GhostId) => void,
+    private readonly random: () => number,
+    private readonly news: GhostNews,
   ) {
     this.nav = new NavGraph(layout);
     const make = (id: GhostId, car: CarId, x: number, z: number, patrol: readonly CarId[]): Ghost =>
-      new Ghost(ARCHETYPES[id], this.nav, doors, { x, z: this.carZ(car) + z }, patrol, random, () => this.onCatch(id));
+      new Ghost(ARCHETYPES[id], this.nav, doors, { x, z: this.carZ(car) + z }, patrol, random, () => this.news.caught(id));
     this.ghosts = {
       conductor: make('conductor', 'dining', 0, -2.8, ['storage', 'dining']),
       passenger: make('passenger', 'passengerB', SLEEPER_SEAT.side * 1.13, SLEEPER_SEAT.z, ['passengerB']),
@@ -114,7 +126,25 @@ export class Threats {
     for (const id of Object.keys(this.ghosts) as GhostId[]) {
       if (!this.active[id] || (id === 'conductor' && (this.inspecting || this.leaving > 0))) continue;
       this.ghosts[id].update(step, this.sense(this.ghosts[id], player, noise));
+      this.meet(id, step, player);
     }
+  }
+
+  /** Everybody stops where they are. */
+  halt(): void {
+    for (const ghost of Object.values(this.ghosts)) ghost.speed = 0;
+  }
+
+  private meet(id: GhostId, step: number, player: Hunted): void {
+    const ghost = this.ghosts[id];
+    this.sinceMet[id] += step;
+    if (!ghost.hunting || player.hidden || this.sinceMet[id] < MEETING.apart) return;
+    const distance = Math.hypot(ghost.position.x - player.feet.x, ghost.position.z - player.feet.z);
+    if (distance < MEETING.near || distance > MEETING.far || !this.clear(ghost, player)) return;
+    // Not every time: sometimes nothing warns the player.
+    const happens = this.random() < MEETING.chance;
+    this.sinceMet[id] = happens ? 0 : MEETING.apart - MEETING.askAgain;
+    if (happens) this.news.met(id);
   }
 
   /** Peace of mind lost per second to what the player can see. */
@@ -195,6 +225,7 @@ export class Threats {
     if (Math.hypot(ghost.position.x - player.feet.x, ghost.position.z - player.feet.z) > INSPECTION.distance + 0.15 || !this.clear(ghost, player)) return;
     this.inspecting = false;
     this.leaving = 45;
+    this.news.addressed('conductor');
     story.talk('inspection');
   }
 

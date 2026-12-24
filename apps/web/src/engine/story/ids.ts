@@ -80,19 +80,19 @@ export const SPEAKER_IDS = ['ren', 'oldwoman', 'child', 'waiter', 'conductor', '
 export type SpeakerId = (typeof SPEAKER_IDS)[number];
 
 export type SoundId =
-  | 'bang' | 'bell' | 'boot1' | 'boot2' | 'brake' | 'breath' | 'buzz' | 'cloth' | 'creak' | 'door_close' | 'door_locked' | 'door_open' | 'drawer' | 'glass'
-  | 'heartbeat' | 'horn' | 'knock' | 'note1' | 'note2' | 'note3' | 'note4' | 'pa_chime' | 'paper' | 'phone' | 'pickup' | 'power_up' | 'punch' | 'scream' | 'shriek' | 'slam'
-  | 'sob' | 'step1' | 'step2' | 'step3' | 'step4' | 'sting' | 'swell' | 'switch' | 'ui_confirm' | 'ui_move' | 'unlock';
+  | 'bang' | 'bell' | 'boot1' | 'boot2' | 'brake' | 'breath' | 'buzz' | 'cloth' | 'creak' | 'croak' | 'door_close' | 'door_locked' | 'door_open' | 'drawer' | 'glass'
+  | 'heartbeat' | 'horn' | 'inhale' | 'knock' | 'note1' | 'note2' | 'note3' | 'note4' | 'pa_chime' | 'paper' | 'phone' | 'pickup' | 'power_up' | 'punch' | 'ringing' | 'run' | 'scream' | 'shriek' | 'shriek2' | 'shriek3' | 'shriek4' | 'slam'
+  | 'sob' | 'stab' | 'step1' | 'step2' | 'step3' | 'step4' | 'sting' | 'swell' | 'switch' | 'ui_confirm' | 'ui_move' | 'unlock';
 export type LoopId = 'train' | 'tunnel' | 'drone' | 'whispers';
 
 /** Faces that arrive without warning. */
-export const STARTLE_IDS = ['inFace', 'behind', 'rush', 'hanging', 'windowSlam'] as const;
+export const STARTLE_IDS = ['inFace', 'behind', 'rush', 'hanging', 'windowSlam', 'approach', 'ceiling', 'decoy', 'doorway'] as const;
 export type StartleId = (typeof STARTLE_IDS)[number];
 export const isStartle = (id: HorrorId): id is StartleId => (STARTLE_IDS as readonly string[]).includes(id);
 
 /** Things that happen to the player. Some are scripted, the rest are picked by the event director. */
 export const HORROR_IDS = [
   ...STARTLE_IDS,
-  'surge', 'blackout', 'headsTurn', 'shuffle', 'vanish', 'knock', 'windowFace', 'phoneRing', 'doorSlam', 'whisper', 'straps', 'apparition', 'bodies', 'brake',
+  'surge', 'blackout', 'headsTurn', 'shuffle', 'vanish', 'knock', 'windowFace', 'phoneRing', 'doorSlam', 'whisper', 'straps', 'apparition', 'bodies', 'brake', 'hush',
 ] as const;
 export type HorrorId = (typeof HORROR_IDS)[number];

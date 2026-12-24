@@ -2,7 +2,7 @@
 
 A first-person 3D horror game that runs in the browser, on PC and phones. You are Ren Takahashi, looking for your younger sister on a midnight train that is on no timetable. Prologue, five chapters, eight carriages, four endings. In Thai, English and Japanese.
 
-It contains sudden frightening images, blood and flashing lights. Flashing and camera sway can be turned off in the settings; the scares stay.
+It contains sudden frightening images, blood and flashing lights. The game also turns your view towards what frightens you, and the scares are loud. Flashing and camera sway can be turned off in the settings, and the view then cuts instead of swinging; the scares stay. Turn the volume down first if you wear headphones.
 
 ## Play
 

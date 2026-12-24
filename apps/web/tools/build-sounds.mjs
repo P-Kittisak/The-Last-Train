@@ -1,5 +1,5 @@
 // Builds the game's sounds from public-domain and CC0 recordings plus synthesis (see public/sounds/CREDITS.md).
-// Usage: node tools/build-sounds.mjs <folder with the downloaded recordings>
+// Usage: node tools/build-sounds.mjs <folder with the downloaded recordings> [only these sounds ...]
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,8 @@ import { Mp3Encoder } from '@breezystack/lamejs';
 import { OggVorbisDecoder } from '@wasm-audio-decoders/ogg-vorbis';
 import { FLACDecoder } from '@wasm-audio-decoders/flac';
 
-const source = process.argv[2];
+const [, , source, ...only] = process.argv;
+const wanted = (name) => only.length === 0 || only.includes(name);
 if (!source) throw new Error('Pass the folder that holds the recordings.');
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/sounds');
 await mkdir(out, { recursive: true });
@@ -97,12 +98,34 @@ function loop(x, fade = 1.5) {
   return y;
 }
 const soft = (x, k) => x.map((v) => Math.tanh(v * k));
+/** Louder without a higher peak. */
+const dense = (x) => soft(normal(x), 2.4);
+const reverse = (x) => Float32Array.from(x).reverse();
+/** A throat: harmonics of a wandering pitch, strongest where the mouth resonates. */
+function throat(seconds, pitchAt, formants, harmonics = 16) {
+  let phase = 0;
+  return make(seconds, (t) => {
+    const f = pitchAt(t); phase += f / RATE;
+    let s = 0;
+    for (let h = 1; h <= harmonics && f * h < 15000; h++) {
+      let weight = 0.04;
+      for (const [hz, wide, k] of formants) weight += k * exp(-(((f * h - hz) / wide) ** 2));
+      s += weight * sin(2 * PI * phase * h + h * h);
+    }
+    return s;
+  });
+}
+/** Fast beating between 30 and 150 times a second is what makes a scream sound like danger. */
+const rough = (x, hz, depth) => x.map((v, i) => v * (1 - depth + depth * sin((2 * PI * hz * i) / RATE)));
+/** Full strength from the first instant, then a tail. */
+const burst = (x, hold, fall) => x.map((v, i) => v * min(1, i / 60) * exp(-max(0, i / RATE - hold) * fall));
 
 // ---------------------------------------------------------------- files
 const int16 = (x) => Int16Array.from(x, (v) => max(-1, min(1, v)) * 32767);
 const report = [];
 const note = (name, x, bytes) => report.push(`${name.padEnd(15)} ${(x.length / RATE).toFixed(2)}s  peak ${max(...chunkPeaks(x)).toFixed(2)}  rms ${rms(x).toFixed(3)}  ${Math.round(bytes / 1024)} KB`);
 async function shot(name, x, peak = 0.85, kbps = 96) {
+  if (!wanted(name)) return;
   const y = shape(normal(trim(x), peak), 0.001, 0.03);
   const encoder = new Mp3Encoder(1, RATE, kbps);
   const pcm = int16(y); const chunks = [];
@@ -114,6 +137,7 @@ async function shot(name, x, peak = 0.85, kbps = 96) {
 }
 /** Loops stay uncompressed: MP3 pads its ends, which would click on every turn. */
 async function cycle(name, x, level) {
+  if (!wanted(name)) return;
   const y = resample(loop(filter(x, 'low', 9000)), RATE, LOOP_RATE);
   const k = min(level / rms(y), 0.95 / max(...chunkPeaks(y)));
   const pcm = int16(y.map((v) => v * k));
@@ -188,10 +212,49 @@ const jobs = [
     await shot('scream', reverb(add([soft(add([make(1.7, (t) => { const f = 620 + 520 * min(1, t * 5) - 260 * t + 60 * sin(2 * PI * 23 * t); let s = 0; for (let h = 1; h < 9; h++) s += sin(2 * PI * f * h * t) / h; return s * min(1, t * 30) * min(1, (1.7 - t) * 2); })], [filter(noise(1.7), 'band', 2400, 2), 0, 1.2]), 1.6)], [pitch(normal(breath), 1.6), 0, 0.5]), { seconds: 1.6, wet: 0.45 }), 0.9);
     // Everything at once and from nothing: torn voices, tearing air, and a blow to the chest.
     const voice = (base, wobble) => make(1.25, (t) => { const f = base * (1 + 0.5 * exp(-t * 9)) - 240 * t + 90 * sin(2 * PI * wobble * t) + 40 * rnd(); let s = 0; for (let h = 1; h < 11; h++) s += sin(2 * PI * f * h * t + h) / h ** 0.8; return s * min(1, t * 250) * min(1, (1.25 - t) * 2.6); });
-    await shot('shriek', reverb(add([soft(add([voice(880, 31), 0, 0.5], [voice(1167, 43), 0.012, 0.4], [voice(1490, 27), 0.02, 0.3], [filter(noise(1.25), 'band', (t) => 3400 - 1200 * t, 1.4), 0, 1.3]), 2.2), 0, 0.75], [make(0.7, (t) => sin(2 * PI * (88 - 70 * t) * t) * exp(-t * 6)), 0, 1.1], [filter(noise(0.1), 'high', 1800), 0, 0.8]), { seconds: 1.1, wet: 0.25 }), 0.98);
+    await shot('shriek', reverb(dense(add([soft(add([voice(880, 31), 0, 0.5], [voice(1167, 43), 0.012, 0.4], [voice(1490, 27), 0.02, 0.3], [filter(noise(1.25), 'band', (t) => 3400 - 1200 * t, 1.4), 0, 1.3]), 2.2), 0, 0.75], [make(0.7, (t) => sin(2 * PI * (88 - 70 * t) * t) * exp(-t * 6)), 0, 1.1], [filter(noise(0.1), 'high', 1800), 0, 0.8])), { seconds: 1.1, wet: 0.25 }), 0.98);
     const thump = (hz, k) => make(0.22, (t) => sin(2 * PI * (hz - 70 * t) * t) * exp(-t * 22) * k);
     await shot('heartbeat', add([thump(62, 1)], [thump(52, 0.75), 0.2]), 0.9, 80);
     await shot('sob', reverb(add(...[0, 0.55, 0.95, 1.7].map((at, i) => [shape(make(0.34, (t) => { const f = 470 - 190 * t + 14 * sin(2 * PI * 7 * t) - i * 14; return (sin(2 * PI * f * t) + 0.4 * sin(4 * PI * f * t) + 0.25 * rnd()) * 0.5; }), 0.06, 0.18), at])), { seconds: 1.6, wet: 0.55 }), 0.5);
+  },
+  async () => {
+    // What a surprise is made of. Every voice starts at full strength: the ear gets no warning.
+    const breath = normal(await read('breath/breath.flac'));
+    const metal = normal(await sfx('sfx1', 'metal_08'));
+    const crack = burst(filter(noise(0.12), 'high', 1500), 0.01, 40);
+    const jitter = (size) => { let v = 0; return () => (v = v * 0.995 + rnd() * size); };
+    const [a, b, c] = [jitter(9), jitter(9), jitter(1.6)];
+    const woman = add(
+      [rough(throat(1.5, (t) => 760 + 620 * min(1, t * 9) - 330 * t + a(), [[1350, 380, 1], [2900, 520, 0.9], [4300, 700, 0.5]]), 71, 0.45)],
+      [rough(throat(1.5, (t) => 1010 + 540 * min(1, t * 7) - 420 * t + b(), [[1600, 420, 1], [3300, 600, 0.8]]), 93, 0.45), 0.018, 0.7],
+      [filter(noise(1.5), 'band', (t) => 4200 - 1300 * t, 1.2), 0, 0.5],
+    );
+    await shot('shriek2', reverb(dense(add([burst(soft(normal(woman), 3.4), 0.6, 3.2)], [crack, 0, 0.9])), { seconds: 1, wet: 0.22 }), 0.98);
+    const roar = add(
+      [rough(throat(1.6, (t) => 74 + 46 * min(1, t * 6) - 34 * t + c(), [[560, 260, 1], [1250, 380, 0.9], [2700, 650, 0.7]], 60), 33, 0.55)],
+      [pitch(breath, 0.62).slice(0, floor(1.6 * RATE)), 0, 1.6],
+      [filter(noise(1.6), 'band', 1700, 1.1), 0, 0.35],
+    );
+    await shot('shriek3', reverb(dense(add([burst(soft(normal(roar), 5), 0.75, 3)], [make(0.8, (t) => sin(2 * PI * (76 - 40 * t) * t) * exp(-t * 4)), 0, 0.7], [crack, 0, 1])), { seconds: 1.3, wet: 0.25 }), 0.98);
+    // Metal, or somebody small.
+    const slide = (from, to, beat) => { let phase = 0; return rough(make(1.15, (t) => { phase += (from + (to - from) * min(1, t * 1.3) ** 0.5 + 60 * sin(2 * PI * 19 * t)) / RATE; return sin(2 * PI * phase) + 0.5 * sin(4 * PI * phase); }), beat, 0.5); };
+    const tear = add([slide(2350, 3300, 47)], [slide(2510, 3010, 110), 0, 0.9], [slide(3720, 2650, 64), 0, 0.7], [throat(1.15, (t) => 1480 + 300 * min(1, t * 12) - 500 * t, [[1700, 500, 1], [3600, 700, 0.8]]), 0, 1.2], [filter(noise(1.15), 'high', 3500), 0, 0.5]);
+    await shot('shriek4', reverb(dense(add([burst(soft(normal(tear), 3), 0.45, 4)], [crack, 0, 1])), { seconds: 0.9, wet: 0.22 }), 0.98);
+    // The blow underneath every voice: felt in the chest, or on a phone heard as a crack.
+    const brass = make(1.1, (t) => [92, 97.5, 138, 146, 195, 207, 277, 311].reduce((s, h, i) => s + Math.tanh(3 * sin(2 * PI * h * t * (1 - 0.03 * t) + i)), 0) / 8);
+    await shot('stab', reverb(add([burst(brass, 0.16, 5), 0, 0.8], [make(0.9, (t) => sin(2 * PI * (112 * t - 48 * t * t)) * exp(-t * 4.2)), 0, 1.25], [burst(pitch(metal, 0.5), 0.1, 5), 0, 0.6], [crack, 0, 1.1]).map((v) => Math.tanh(v * 1.9)), { seconds: 1.5, wet: 0.3 }), 0.98);
+    // A throat that no longer closes: slow clicks, unevenly spaced.
+    const clicks = []; let at = 0;
+    for (let i = 0; at < 2.1; i++) { const lift = 1 + 0.12 * sin(i * 0.7); clicks.push([make(0.09, (t) => [[430, 1, 60], [1040, 0.7, 75], [2350, 0.35, 110]].reduce((s, [hz, k, d]) => s + k * sin(2 * PI * hz * lift * t) * exp(-t * d), 0)), at, 0.6 + 0.4 * abs(rnd())]); at += 0.034 + 0.03 * abs(rnd()) + (i % 11 === 10 ? 0.11 : 0); }
+    await shot('croak', reverb(add([soft(add(...clicks), 1.6)], [pitch(breath, 0.75).slice(0, floor(2.1 * RATE)), 0, 0.18]), { seconds: 0.5, wet: 0.2 }), 0.8);
+    // Air drawn in, and stopped.
+    await shot('inhale', add([filter(noise(0.95), 'band', (t) => 500 + 3200 * (t / 0.95) ** 2, 1.6).map((v, i, x) => v * (i / x.length) ** 2.4)], [reverse(reverb(crack, { seconds: 0.9, wet: 0.9 })).slice(-floor(0.95 * RATE)), 0, 0.8]), 0.7);
+    await shot('ringing', make(3, (t) => (sin(2 * PI * 3720 * t) + 0.4 * sin(2 * PI * 3745 * t)) * min(1, t * 6) * exp(-t * 1.1)), 0.22, 64);
+    // Bare feet, running, closer with every step.
+    const feet = await Promise.all([1, 3, 5].map(async (n) => normal(filter(pitch(await rpg(`footstep0${n}`), 0.85), 'low', 2600))));
+    const run = []; at = 0;
+    for (let i = 0; i < 11; i++) { run.push([feet[i % 3], at, 0.16 + 0.84 * (i / 10) ** 1.7], [make(0.12, (t) => sin(2 * PI * (85 - 160 * t) * t) * exp(-t * 30)), at, 0.6 * (i / 10) ** 1.5]); at += 0.135 - i * 0.005; }
+    await shot('run', reverb(add(...run), { seconds: 0.6, wet: 0.22 }), 0.95);
   },
   async () => { const click = await sfx('sfx1', 'switch_02'); await shot('ui_move', filter(click, 'high', 1200), 0.25, 64); await shot('ui_confirm', reverb(add([normal(await rpg('metalClick')), 0, 0.6], [partials(330, [[1, 0.4], [2, 0.1]], 0.4, 0.12)]), { seconds: 0.5, wet: 0.3 }), 0.4, 80); await shot('punch', reverb(add([normal(await rpg('metalClick'))], [normal(await sfx('sfx1', 'tools_02')), 0.02, 0.6]), { seconds: 0.5, wet: 0.25 }), 0.75); await shot('horn', reverb(make(2.6, (t) => [311, 370, 466].reduce((s, h) => s + Math.tanh(2 * sin(2 * PI * h * t)), 0) * 0.3 * min(1, t * 8) * min(1, (2.6 - t) * 2)), { seconds: 2.4, wet: 0.5 }), 0.8); },
 ];
