@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cueAt, TRAILER_CUES, TRAILER_SECONDS } from '../src/ui/trailer';
 import { LOCALES, MESSAGES, preferredLocale } from '../src/ui/i18n/messages';
 import { defaultSettings, parseSettings } from '../src/ui/stores/settingsSchema';
 
@@ -25,6 +26,24 @@ describe('translations', () => {
     expect(preferredLocale(['fr-FR', 'th-TH', 'en'])).toBe('th');
     expect(preferredLocale(['ja'])).toBe('ja');
     expect(preferredLocale(['de'])).toBe('en');
+  });
+});
+
+describe('trailer', () => {
+  it('shows one text at a time, long enough to read, inside the clip', () => {
+    let end = 0;
+    for (const { from, to, show } of TRAILER_CUES) {
+      expect(from, show).toBeGreaterThanOrEqual(end);
+      expect(to - from, show).toBeGreaterThanOrEqual(1.2);
+      end = to;
+    }
+    expect(end).toBeLessThan(TRAILER_SECONDS);
+  });
+  it('finds the text for a moment', () => {
+    const [first] = TRAILER_CUES;
+    expect(cueAt(first!.from)).toBe(first);
+    expect(cueAt(first!.to)).toBeNull();
+    expect(cueAt(0)).toBeNull();
   });
 });
 

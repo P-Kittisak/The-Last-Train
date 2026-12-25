@@ -9,7 +9,11 @@ async function open(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
-  await page.addInitScript(() => location.protocol !== 'about:' && localStorage.setItem('last-train.settings.v1', JSON.stringify({ locale: 'en', quality: 'low' })));
+  await page.addInitScript(() => {
+    if (location.protocol === 'about:') return;
+    localStorage.setItem('last-train.settings.v1', JSON.stringify({ locale: 'en', quality: 'low' }));
+    localStorage.setItem('last-train.trailer', 'seen');
+  });
   await page.goto('');
   return errors;
 }
@@ -32,6 +36,20 @@ test('is played without a network once it has been loaded', async ({ page, conte
   await page.goto('#/');
   await press(page, 'menu.settings');
   await expect(page.getByRole('heading', { name: t('settings.title') })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the trailer plays through the service worker without filling its cache', async ({ page }) => {
+  const errors = await open(page);
+  test.skip(!(await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.64001f, mp4a.40.2"') !== '')), 'This browser cannot show the film');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await press(page, 'menu.trailer');
+  await page.waitForFunction(() => document.querySelector('video')!.currentTime > 0.5);
+  // Jumping ahead needs parts of the file.
+  await page.evaluate(() => void (document.querySelector('video')!.currentTime = 57.3));
+  await expect(page.getByRole('button', { name: t('menu.start'), exact: true })).toBeVisible();
+  expect(await page.evaluate(async () => (await (await caches.open('last-train')).keys()).filter((r) => r.url.includes('video/')).length)).toBe(0);
   expect(errors).toEqual([]);
 });
 

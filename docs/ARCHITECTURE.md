@@ -63,6 +63,12 @@ Passwords are hashed with scrypt. Access tokens live for minutes; refresh tokens
 
 The build puts a hash of each file's content into its address. The service worker may therefore keep files for ever, and drops those that a new version no longer uses. Only the page itself is asked for again each time.
 
+## Trailer
+
+`public/video/trailer.mp4` was filmed in the game itself and holds no words; `ui/trailer.ts` lists them with their times, and `TrailerScreen.vue` lays them over the picture in the player's language. It waits for a press, because browsers allow sound only after one. While it is on, `Game.covered` stops the drawing behind it. The service worker leaves it alone: 58 seconds of film are not worth keeping on every device, so it needs a connection.
+
+A new cut must not flash more than three times a second (WCAG 2.3.1), and its times belong in `ui/trailer.ts`.
+
 ## Scares
 
 `director/EventDirector.ts` decides when, `world/Scares.ts` how. Both roll dice: the wait between two surprises has no rhythm, and each kind varies in direction, delay, voice and face. Some come to nothing, some are followed by a second one.

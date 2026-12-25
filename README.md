@@ -21,6 +21,8 @@ On Windows: run `npm install` and `npm run build` once, then double-click `start
 
 On a phone, the left thumb moves, dragging on the right looks around, and buttons cover the rest. Portrait and landscape both work.
 
+The first visit offers a one-minute trailer. It can be skipped, and watched again from the menu.
+
 The game saves by itself and has three slots of its own. Once it has loaded, it also plays without a network, and it can be installed from the browser's menu.
 
 It can be played at <https://p-kittisak.github.io/The-Last-Train/>. Saves stay on the device there.

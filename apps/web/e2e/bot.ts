@@ -14,6 +14,8 @@ export interface Setup {
   quality?: 'low' | 'medium' | 'high';
   /** Leaves ghosts and chance events running. */
   haunted?: boolean;
+  /** Has never been here, so the trailer is offered. */
+  newcomer?: boolean;
   settings?: Record<string, unknown>;
 }
 
@@ -34,7 +36,8 @@ export class Bot {
   static async open(page: Page, setup: Setup = {}): Promise<Bot> {
     const bot = new Bot(page, setup);
     const settings = { locale: bot.locale, quality: setup.quality ?? 'low', ...setup.settings };
-    await page.addInitScript((value) => {
+    await page.addInitScript(([value, newcomer]) => {
+      if (!newcomer) localStorage.setItem('last-train.trailer', 'seen');
       if (!localStorage.getItem('last-train.settings.v1')) localStorage.setItem('last-train.settings.v1', value);
       // A test window has no mouse to capture.
       let held: Element | null = null;
@@ -42,7 +45,7 @@ export class Bot {
       Object.defineProperty(document, 'pointerLockElement', { get: () => held, configurable: true });
       Element.prototype.requestPointerLock = function (this: Element) { held = this; tell(); return Promise.resolve(); };
       Document.prototype.exitPointerLock = () => { held = null; tell(); };
-    }, JSON.stringify(settings));
+    }, [JSON.stringify(settings), setup.newcomer ?? false] as const);
     await page.goto('');
     return bot;
   }

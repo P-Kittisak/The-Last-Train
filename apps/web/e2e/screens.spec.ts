@@ -33,6 +33,15 @@ for (const [shape, options] of Object.entries(SHAPES)) for (const locale of ['th
       bot.healthy();
     });
 
+    test('the trailer', async ({ page }) => {
+      const bot = await Bot.open(page, { locale, newcomer: true });
+      await expect(bot.button('trailer.play')).toBeVisible();
+      await shot(page, 'trailer');
+      await bot.button('trailer.skip').click();
+      await expect(bot.button('menu.trailer')).toBeVisible();
+      bot.healthy();
+    });
+
     test('in the game', async ({ page }) => {
       const bot = await Bot.open(page, { locale });
       await bot.button('menu.start').click();

@@ -129,7 +129,10 @@ test('a ghost that hunts makes the player look it in the face', async ({ page })
   await bot.startAt('ch3');
   await bot.stage((s) => { s.director.update = () => {}; s.random = () => 0.5; s.threats.random = () => 0.5; s.story.set('ledgerRead'); s.threats.arrange(); });
   // He comes from behind.
-  await bot.stage((s) => { const him = s.threats.ghosts.conductor; s.player.teleport(s.worldPlace('storage', 0, 3), 0); him.moveTo({ x: 0, z: s.worldPlace('storage', 0, 7).z }); him.yaw = Math.PI; him.alert({ x: 0, z: s.player.feet.z }); });
+  await bot.stage((s) => { const him = s.threats.ghosts.conductor; s.player.teleport(s.worldPlace('storage', 0, 3), 0); him.moveTo({ x: 0, z: s.worldPlace('storage', 0, 7).z }); him.yaw = Math.PI; him.wait(); });
+  // He has to be drawn at his new place before anybody can look at him there.
+  await page.waitForFunction(() => { const { threats } = (window as any).__game.stage; return Math.abs(threats.actor('conductor').root.position.z - threats.ghosts.conductor.position.z) < 0.2; });
+  await bot.stage((s) => s.threats.ghosts.conductor.alert({ x: 0, z: s.player.feet.z }));
   await page.waitForFunction(() => (window as any).__game.stage.gaze.active);
   await page.waitForFunction(() => { const s = (window as any).__game.stage; return s.view.direction.z > 0.95; });
   // Then the player is free again, and has been given a moment.

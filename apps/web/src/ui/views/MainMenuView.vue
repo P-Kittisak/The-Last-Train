@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import MenuButton from '../components/MenuButton.vue';
+import TrailerScreen from '../components/TrailerScreen.vue';
 import { SaveStore } from '../../save/SaveStore';
 import { useFullscreen } from '../composables/useFullscreen';
 import { useSaves } from '../stores/saves';
 import { useSession } from '../stores/session';
 import { useSettings } from '../stores/settings';
+import { trailerSeen } from '../trailer';
 
 const router = useRouter();
 const session = useSession();
@@ -15,6 +17,8 @@ const { t } = useSettings();
 const fullscreen = useFullscreen();
 const latest = computed(() => saves.newest());
 const asking = ref(false);
+/** Offered once to everybody, and played at once to those who ask for it. */
+const trailer = ref<'offer' | 'play' | null>(trailerSeen() ? null : 'offer');
 
 onMounted(() => void session.game?.showTitle());
 
@@ -33,7 +37,8 @@ function begin(sure: boolean): void {
 </script>
 
 <template>
-  <main class="safe-area fixed inset-0 overflow-y-auto bg-linear-to-t from-night/90 via-night/25 to-transparent sm:bg-linear-to-r sm:from-night/85 sm:via-night/30 short:bg-linear-to-t short:from-night/95 short:via-night/65">
+  <TrailerScreen v-if="trailer" :offer="trailer === 'offer'" @close="trailer = null" />
+  <main v-else class="safe-area fixed inset-0 overflow-y-auto bg-linear-to-t from-night/90 via-night/25 to-transparent sm:bg-linear-to-r sm:from-night/85 sm:via-night/30 short:bg-linear-to-t short:from-night/95 short:via-night/65">
     <div class="flex min-h-full flex-col justify-end gap-5 sm:pb-[4vh] sm:pl-[4vw] short:flex-row short:items-end short:justify-start short:gap-14 short:pb-0">
       <h1 class="text-lift flex items-end gap-5" aria-label="The Last Train">
         <span lang="ja" class="text-5xl leading-none font-bold text-signal [writing-mode:vertical-rl] sm:text-6xl short:text-4xl" aria-hidden="true">終電</span>
@@ -54,6 +59,7 @@ function begin(sure: boolean): void {
         <MenuButton v-if="latest" @click="router.push('/saves')">{{ t('menu.saves') }}</MenuButton>
         <MenuButton @click="router.push('/collection')">{{ t('menu.collection') }}</MenuButton>
         <MenuButton @click="router.push('/achievements')">{{ t('menu.achievements') }}</MenuButton>
+        <MenuButton @click="trailer = 'play'">{{ t('menu.trailer') }}</MenuButton>
         <MenuButton v-if="saves.accounts" @click="router.push('/account')">{{ t('menu.account') }}</MenuButton>
         <MenuButton @click="router.push('/settings')">{{ t('menu.settings') }}</MenuButton>
         <MenuButton v-if="fullscreen.supported" @click="fullscreen.toggle">

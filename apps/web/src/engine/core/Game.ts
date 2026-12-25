@@ -29,6 +29,8 @@ export class Game {
   private lastFrame = 0;
   private fpsFrames = 0;
   private fpsTime = 0;
+  /** Something opaque hides the picture, such as a film. Nothing is drawn until it is gone. */
+  covered = false;
   /** While paused, draw only when something changed. */
   private dirty = true;
 
@@ -212,7 +214,7 @@ export class Game {
     const delta = Math.max(0, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const { stage } = this;
-    if (!stage || this.phase === 'error') return;
+    if (!stage || this.covered || this.phase === 'error') return;
     const frozen = this.phase === 'paused' || this.phase === 'ready';
     if (frozen && !this.dirty) return;
     this.dirty = false;
