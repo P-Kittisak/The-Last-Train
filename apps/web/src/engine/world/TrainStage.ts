@@ -1,4 +1,4 @@
-import { Color, FogExp2, HemisphereLight, Scene, Vector3, type Group, type InstancedMesh, type WebGLRenderer } from 'three';
+import { Color, FogExp2, Mesh, MeshStandardMaterial, Scene, Vector3, type Group, type InstancedMesh, type WebGLRenderer } from 'three';
 import { NOISE, type GhostId } from '../ai/archetypes';
 import type { AudioSystem } from '../audio/AudioSystem';
 import { createRandom, type Vec3 } from '../core/math';
@@ -13,6 +13,7 @@ import { FirstPersonView } from '../player/FirstPersonView';
 import { Player } from '../player/Player';
 import { disposeScene } from '../render/disposeScene';
 import { FloorReflection } from '../render/FloorReflection';
+import { installHaze, skipUnlit } from '../render/haze';
 import type { QualityProfile } from '../render/quality';
 import { HIDE_IDS, PROP_IDS, type CarId, type DocumentId, type HideId, type PromptId, type PropId, type SoundId } from '../story/ids';
 import type { GameState } from '../story/state';
@@ -99,6 +100,9 @@ export class TrainStage implements Stage {
   private heartbeat = 0;
   private lastSanity = -1;
   private reduceMotion = false;
+  private frame = 0;
+  /** What mirrors the lamps of each carriage, and how strongly it does when they are lit. */
+  private readonly shiny: { car: CarId; material: MeshStandardMaterial; strength: number; backlight: number }[] = [];
   private reported = '';
   private loops = 0;
 
@@ -135,7 +139,8 @@ export class TrainStage implements Stage {
     this.story = new Story(state, (event) => this.onStory(event));
     scene.background = new Color(0x020203);
     scene.fog = new FogExp2(0x050203, 0.045);
-    scene.add(new HemisphereLight(0x8fa3b5, 0x33241f, 0.52));
+    installHaze();
+    skipUnlit();
     for (const box of staticColliders(layout)) physics.addStaticBox(box);
 
     const looks = this.buildCars(renderer, textures, library, quality);
@@ -145,6 +150,7 @@ export class TrainStage implements Stage {
     this.buildTargets();
     this.scenery = new WindowScenery(scene, layout);
     this.lights = new TrainLights(scene, layout);
+    this.gatherShiny(looks);
 
     const spawn = this.worldPlace(state.place.car, state.place.x, state.place.z);
     this.player = new Player(physics.addCharacter(spawn), () => this.story.notice('player.noHeadroom'));
@@ -289,8 +295,10 @@ export class TrainStage implements Stage {
     this.showCars(camera.position.z);
     for (const [id, straps] of this.straps) if (this.isShown(id)) straps.update(this.time);
     for (const [id, crowd] of this.crowds) if (this.isShown(id)) crowd.update(camera.position, delta);
-    this.scenery.update(this.time, delta);
-    this.lights.update(this.time, camera.position.z, !this.reduceMotion);
+    this.frame++;
+    this.scenery.update(this.time, delta, camera.position.z, this.reduceMotion, this.frame);
+    this.lights.update(this.time, delta, camera.position.z, !this.reduceMotion, this.frame);
+    this.dimReflections();
     this.props.update(delta, this.time, camera.position, (id) => this.story.visible(id), (id) => this.story.prompt(id) !== null);
     this.threats.render(delta, camera);
     this.horrors.update(delta, camera, this.story.state.place.car);
@@ -320,7 +328,8 @@ export class TrainStage implements Stage {
   applySettings(settings: GameSettings, quality: QualityProfile): void {
     this.reduceMotion = this.gaze.instant = settings.reduceMotion;
     this.view.configure(settings.fov, quality.shadows, settings.reduceMotion);
-    this.lights.setLightCount(quality.lampLights);
+    this.lights.configure(quality.lampLights, quality.shadows);
+    this.scenery.shining = quality.shadows;
     this.reflection.enabled = quality.reflections;
   }
 
@@ -369,6 +378,25 @@ export class TrainStage implements Stage {
       scene.add(passage);
     });
     return looks;
+  }
+
+  private gatherShiny(looks: ReadonlyMap<CarId, CarLook>): void {
+    for (const [car, { envMap }] of looks) {
+      const found = new Set<MeshStandardMaterial>();
+      for (const group of this.carGroups.get(car) ?? []) group.traverse((o) => {
+        if (o instanceof Mesh && o.material instanceof MeshStandardMaterial && o.material.envMap === envMap) found.add(o.material);
+      });
+      for (const material of found) this.shiny.push({ car, material, strength: material.envMapIntensity, backlight: material.emissiveMap ? material.emissiveIntensity : 0 });
+    }
+  }
+
+  /** Lamps that are out leave no reflections behind, and the advertisements lose their light with them. */
+  private dimReflections(): void {
+    for (const { car, material, strength, backlight } of this.shiny) {
+      const glow = this.lights.glowOf(car);
+      material.envMapIntensity = strength * (0.15 + 0.85 * glow);
+      if (backlight > 0) material.emissiveIntensity = backlight * (0.12 + 0.88 * glow);
+    }
   }
 
   private buildDoors(looks: ReadonlyMap<CarId, CarLook>): void {

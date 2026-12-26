@@ -2,11 +2,15 @@ import { Object3D, PerspectiveCamera, SpotLight, Vector3, type Scene } from 'thr
 import { HEAD_BOB, PLAYER, VIEW } from '../config/gameConfig';
 import { damp, lerp } from '../core/math';
 import { verticalFov } from '../render/fov';
+import { createTorchBeam } from '../render/torchBeam';
 import { trainSway } from '../world/trainMotion';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Player } from './Player';
 
 const TORCH_REACH = 9;
+/** Radians to either side of the beam where something close would be blinding. */
+const TORCH_EDGE = 0.3;
+const UP = new Vector3(0, 1, 0);
 /** Share of the field of view lost while staring hardest. */
 const STARE = 0.52;
 
@@ -26,10 +30,11 @@ export class FirstPersonView {
   private perchBlend = 0;
   private jolt = 0;
 
-  private readonly torch = new SpotLight(0xfff0d8, 0, 22, 0.5, 0.7, 1.5);
+  private readonly torch = new SpotLight(0xfff0d8, 0, 22, 0.62, 0.5, 1.2);
   private readonly torchTarget = new Object3D();
   private readonly aim = new Vector3(0, 0, -1);
   private readonly offset = new Vector3();
+  private readonly beside = new Vector3();
   private preferredFov = 70;
   private bob = 0;
   private torchPower = 0;
@@ -44,6 +49,7 @@ export class FirstPersonView {
     this.torch.shadow.camera.near = 0.15;
     this.torch.shadow.bias = -0.0006;
     this.torch.shadow.normalBias = 0.01;
+    this.torch.map = createTorchBeam();
     this.torch.target = this.torchTarget;
     scene.add(this.torch, this.torchTarget);
   }
@@ -102,9 +108,11 @@ export class FirstPersonView {
     this.aim.lerp(this.direction, damp(14, delta)).normalize();
     this.torchPower = lerp(this.torchPower, player.state.flashlight ? 1 : 0, damp(30, delta));
     // Eyes adapt: dim when lighting something close, stronger down a long carriage.
-    const range = this.physics.distance(camera.position, this.aim, TORCH_REACH);
+    const reach = (turn: number): number => this.physics.distance(camera.position, this.beside.copy(this.aim).applyAxisAngle(UP, turn), TORCH_REACH);
+    const ahead = reach(0);
+    const range = lerp(ahead, Math.min(ahead, reach(TORCH_EDGE), reach(-TORCH_EDGE)), 0.6);
     this.torchRange = lerp(this.torchRange, range, damp(6, delta));
-    this.torch.intensity = this.torchPower * lerp(4, 62, this.torchRange / TORCH_REACH);
+    this.torch.intensity = this.torchPower * lerp(4, 72, this.torchRange / TORCH_REACH);
     this.offset.set(0.16, -0.2, 0).applyQuaternion(camera.quaternion);
     this.torch.position.copy(camera.position).add(this.offset);
     this.torchTarget.position.copy(camera.position).addScaledVector(this.aim, 6);

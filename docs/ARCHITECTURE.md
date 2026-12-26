@@ -47,6 +47,7 @@ While paused nothing is drawn unless the window or a setting changes.
 | --- | --- |
 | `world/layout.ts` produces both meshes and colliders | They cannot drift apart. |
 | A door's collider is either shut or fully aside, while its picture slides | A sliding collider dragged players who leaned on it. |
+| Shadows of the lamp and the moon are redrawn every 4th frame, those of passing lamps every 2nd, never both at once | Nobody sees the difference, and two more shadowed lights cost less than one extra pass. |
 | A fixed pool of 2 to 5 point lights follows the player | Cost does not grow with the train, and shaders never recompile during play. |
 | Surfaces are baked offline by `apps/web/tools/bake-textures.mjs` | No generation work on phones while loading. |
 | three.js is pinned to 0.187.0 | 0.188 removed `GTAOPass`, which draws the contact shadows. |
@@ -81,6 +82,14 @@ A face appears at a place in the carriage, not on the lens. `player/Compulsion.t
 
 A person's model stores locks, not hairs. `render/hair.ts` splits each lock into single strands while loading, draws them at least one pixel wide, and lights them along the strand. Tiers differ in strands per lock. From afar, flat locks are enough.
 
+## Light
+
+`TrainLights` moves a fixed pool of point lights to the nearest lamps. The nearest one also gets a downward spotlight with shadows, which fades out halfway to the next lamp, so shadows never jump. Light bounced off the walls, reflections on metal and the lit advertisements follow the lamps of their carriage: a blackout is dark everywhere.
+
+`world/outside.ts` says where the track lamps, the moon and the tunnel lamps are. `WindowScenery` paints them and shines one shadowed light through the windows from the same place. With reduced motion nothing sweeps by; tunnel lamps pass 1.4 times a second, below the 3 flashes a second that can trigger seizures.
+
+`render/haze.ts` adds lamp light scattered by the air to every lit material. It is a formula per light, not an extra pass, so phones have it too.
+
 ## Quality tiers
 
 | | Low | Medium | High |
@@ -90,7 +99,7 @@ A person's model stores locks, not hairs. `render/hair.ts` splits each lock into
 | Floor reflection | no | yes | yes |
 | Strands per lock of hair | 3 | 4 | 14 |
 | Textures of people | half size | half size | full size |
-| Torch shadows, contact shadows, bloom, film look | no | no | yes |
+| Torch and lamp shadows, light through the windows, contact shadows, bloom, film look | no | no | yes |
 
 `auto` picks a tier from the input type, GPU name, CPU cores and memory (`render/quality.ts`).
 

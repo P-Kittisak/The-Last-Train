@@ -137,14 +137,16 @@ export class Bot {
     await expect(this.page.getByTestId('prompt')).toBeVisible();
   }
 
-  /** Presses the use key once the game listens. A scare holds the player still, so a press that meets one is made again. */
+  /** Presses the use key once the game listens. A scare holds the player still or turns the head away, so a press that meets one is made again. */
   async interact(at?: PropId): Promise<void> {
-    await this.stage((s) => {
+    await this.stage((s, prop) => {
+      const spot = prop ? s.propSpot(prop) : null;
+      const aimed = (): boolean => { const c = s.interaction.current?.target.center; return !!c && (!spot || Math.hypot(c.x - spot.x, c.y - spot.y, c.z - spot.z) < 0.01); };
       s.used = s.startled = false;
       const real = s.interaction.interact; const input = s.handleInput;
-      s.interaction.interact = function (this: unknown) { s.used = true; s.interaction.interact = real; s.handleInput = input; real.call(this); };
+      s.interaction.interact = function (this: unknown) { if (!aimed()) { s.startled = true; return; } s.used = true; s.interaction.interact = real; s.handleInput = input; real.call(this); };
       s.handleInput = function (this: unknown, frame: { pressed: Set<string> }) { if (s.gripped && frame.pressed.has('interact')) s.startled = true; input.call(this, frame); };
-    });
+    }, at);
     for (let tries = 0; tries < 5; tries++) {
       await this.page.waitForFunction(() => !(window as any).__game.stage.gripped);
       // It also turns the head away.
